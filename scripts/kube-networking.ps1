@@ -31,6 +31,10 @@ $FrontendRouteManifest = Join-Path `
     $repoRoot `
     "k8s/networking/frontend-route.yaml"
 
+$BackendRouteManifest = Join-Path `
+    $repoRoot `
+    "k8s/networking/backend-route.yaml"
+
 $GrafanaRouteManifest = Join-Path `
     $repoRoot `
     "k8s/networking/grafana-route.yaml"
@@ -48,6 +52,7 @@ $RequiredFiles = @(
     $GatewayClassManifest
     $GatewayManifest
     $FrontendRouteManifest
+    $BackendRouteManifest
     $GrafanaRouteManifest
     $TraefikValues
 )
@@ -224,6 +229,14 @@ if ($LASTEXITCODE -ne 0) {
     throw "Failed to apply Frontend HTTPRoute"
 }
 
+Write-Host "`n=== Applying Backend HTTPRoute ===" -ForegroundColor Cyan
+
+kubectl apply -f $BackendRouteManifest
+
+if ($LASTEXITCODE -ne 0) {
+    throw "Failed to apply Backend HTTPRoute"
+}
+
 Write-Host "`n=== Applying Grafana HTTPRoute ===" -ForegroundColor Cyan
 
 kubectl apply -f $GrafanaRouteManifest
@@ -239,6 +252,7 @@ if ($LASTEXITCODE -ne 0) {
 $HttpRoutes = @(
     "mexe-frontend-route"
     "grafana-route"
+    "mexe-backend-route"
 )
 
 foreach ($route in $HttpRoutes) {
@@ -313,4 +327,5 @@ Write-Host "`n=== M.E.X.E. networking installation completed ===" -ForegroundCol
 
 Write-Host "`nExpected local endpoints:" -ForegroundColor Cyan
 Write-Host "Frontend: http://mexe.localhost:32717"
+Write-Host "Backend API: http://api.localhost:32717"
 Write-Host "Grafana: http://grafana.localhost:32717"
