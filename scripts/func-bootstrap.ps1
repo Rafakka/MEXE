@@ -3,6 +3,25 @@ $ErrorActionPreference = "Stop"
 
 $BackendUrl = "http://localhost:18000"
 
+$PortForwardProcess = $null
+
+function Start-BackendPortForward {
+    Write-Host "`nIniciando Kubernetes port-forward..." -ForegroundColor Cyan
+
+    $PortForwardProcess = Start-Process `
+        -FilePath "kubectl" `
+        -ArgumentList "port-forward", "svc/mexe-backend", "18000:8000" `
+        -PassThru `
+        -WindowStyle Hidden
+
+    if (-not $PortForwardProcess) {
+        throw "Não foi possível iniciar o port-forward."
+    }
+
+    Write-Host "Port-forward iniciado. PID: $($PortForwardProcess.Id)" -ForegroundColor Green
+}
+
+
 Write-Host "=== MEXE Functional Bootstrap ===" -ForegroundColor Cyan
 
 function Wait-ForReady {
