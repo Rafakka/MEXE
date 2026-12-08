@@ -126,6 +126,8 @@ function Start-KubernetesPortForward {
 
         [string]$Namespace = "default",
 
+        [string]$Address = "localhost",
+
         [ValidateRange(1, 120)]
         [int]$StartupTimeoutSeconds = 15
     )
@@ -136,6 +138,8 @@ function Start-KubernetesPortForward {
 
     $Arguments = @(
         "port-forward"
+        "--address"
+        $Address
         "-n"
         $Namespace
         "svc/$Service"

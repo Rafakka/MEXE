@@ -7,13 +7,13 @@ param(
 
 . (Join-Path $PSScriptRoot "lib/docker-images.ps1")
 . (Join-Path $PSScriptRoot "providers/kind/images.ps1")
+. (Join-Path $PSScriptRoot "lib/kubernetes-connectivity.ps1")
 
 $ErrorActionPreference = "Stop"
 
 $MexeRoot = Split-Path $PSScriptRoot -Parent
 $TempDirectory = [System.IO.Path]::GetTempPath()
 $EnvFile = Join-Path $MexeRoot ".env"
-
 # ------------------------------------------------------------
 # Carregar GITLAB_TOKEN
 # ------------------------------------------------------------
@@ -58,11 +58,9 @@ $NetworkingScript = Join-Path `
     $PSScriptRoot `
     "kube-networking.ps1"
 
+$BackendPortForward = $null
 
 $PortForwardPort = 18000
-$PortForwardPidFile = Join-Path $TempDirectory "mexe-port-forward.pid"
-$PortForwardStdout = Join-Path $TempDirectory "mexe-port-forward.stdout.log"
-$PortForwardStderr = Join-Path $TempDirectory "mexe-port-forward.stderr.log"
 
 $SecretName = "mexe-dependency-exporter"
 
@@ -194,10 +192,15 @@ function Test-KindSecurityResults {
 }
 
 function Test-BackendLocalEndpoint {
+    [CmdletBinding()]
+    param (
+        [ValidateRange(1, 65535)]
+        [int]$Port = $PortForwardPort
+    )
 
     try {
         $Response = Invoke-WebRequest `
-            -Uri "http://127.0.0.1:$PortForwardPort/ready" `
+            -Uri "http://127.0.0.1:$Port/ready" `
             -Method Get `
             -TimeoutSec 5 `
             -UseBasicParsing `
@@ -211,110 +214,70 @@ function Test-BackendLocalEndpoint {
 }
 
 
-function Test-TcpPortListening {
-    param(
-        [Parameter(Mandatory = $true)]
-        [int]$Port
-    )
-
-    $Client = [System.Net.Sockets.TcpClient]::new()
-
-    try {
-        $ConnectTask = $Client.ConnectAsync("127.0.0.1", $Port)
-
-        if (-not $ConnectTask.Wait(500)) {
-            return $false
-        }
-
-        return $Client.Connected
-    }
-    catch {
-        return $false
-    }
-    finally {
-        $Client.Dispose()
-    }
-}
-
-
 function Ensure-BackendPortForward {
 
     Write-Host "`nVerificando port-forward do backend..."
 
-    # Se a porta já estiver ocupada, verificar se é nossa ponte.
-    $Listener = Test-TcpPortListening -Port $PortForwardPort
+    # Se já existe uma conexão na porta preferencial,
+    # verificar se ela realmente atende ao backend.
+    if (Test-KubernetesPortForwardReady -Port $PortForwardPort) {
 
-    if ($Listener) {
-
-        if (Test-BackendLocalEndpoint) {
+        if (Test-BackendLocalEndpoint -Port $PortForwardPort) {
             Write-Host "Port-forward já está funcionando." -ForegroundColor Green
             return
         }
 
-        throw "A porta $PortForwardPort está ocupada, mas o backend não respondeu. Verifique o processo que utiliza essa porta."
+        Write-Host "Porta $PortForwardPort ocupada por outra conexão. Procurando alternativa..." -ForegroundColor Yellow
     }
 
-    $Kubectl = Get-Command kubectl -ErrorAction Stop
+    Write-Host "Iniciando port-forward através da biblioteca Kubernetes Connectivity..."
 
-    Write-Host "Iniciando port-forward em segundo plano..."
+    $Connection = Start-KubernetesPortForward `
+        -Service "mexe-backend" `
+        -LocalPort $PortForwardPort `
+        -RemotePort 8000 `
+        -Address "0.0.0.0" `
+        -StartupTimeoutSeconds 15
 
-    $ForwardProcess = Start-Process `
-        -FilePath $Kubectl.Source `
-        -ArgumentList @(
-            "port-forward",
-            "--address",
-            "0.0.0.0",
-            "service/mexe-backend",
-            "${PortForwardPort}:8000"
-        ) `
-        -PassThru `
-        -RedirectStandardOutput $PortForwardStdout `
-        -RedirectStandardError $PortForwardStderr
-
-    Set-Content `
-        -Path $PortForwardPidFile `
-        -Value $ForwardProcess.Id
+    $script:BackendPortForward = $Connection
+    $script:PortForwardPort = $Connection.LocalPort
 
     $Deadline = (Get-Date).AddSeconds(30)
 
-    do {
+    try {
+        do {
+            if (Test-BackendLocalEndpoint -Port $script:PortForwardPort) {
 
-        Start-Sleep -Seconds 1
-
-        $RunningProcess = Get-Process `
-            -Id $ForwardProcess.Id `
-            -ErrorAction SilentlyContinue
-
-        if (-not $RunningProcess) {
-
-            $ErrorLog = ""
-
-            if (Test-Path $PortForwardStderr) {
-                $ErrorLog = Get-Content $PortForwardStderr -Raw
+                Write-Host "Port-forward iniciado e backend respondendo." -ForegroundColor Green
+                return
             }
 
-            Remove-Item $PortForwardPidFile -Force -ErrorAction SilentlyContinue
+            $Connection.Process.Refresh()
 
-            throw "O port-forward encerrou inesperadamente. Detalhes: $ErrorLog"
-        }
+            if ($Connection.Process.HasExited) {
+                throw "O processo kubectl encerrou inesperadamente. Exit code: $($Connection.Process.ExitCode)"
+            }
 
-        if (Test-BackendLocalEndpoint) {
+            Write-Host "Backend ainda não respondeu. Tentando novamente..."
 
-            Write-Host "Port-forward iniciado e backend respondendo." `
-                -ForegroundColor Green
+            Start-Sleep -Seconds 1
 
-            return
-        }
+        } while ((Get-Date) -lt $Deadline)
 
-        Write-Host "Backend ainda não respondeu. Tentando novamente..."
+        throw "Backend não respondeu pela porta local $($Connection.LocalPort) dentro de 30 segundos."
+    }
+    catch {
+        $OriginalError = $_.Exception.Message
 
-    } while ((Get-Date) -lt $Deadline)
+        Stop-KubernetesPortForward `
+            -Process $Connection.Process `
+            -OutputFile $Connection.OutputFile `
+            -ErrorFile $Connection.ErrorFile
 
-    Stop-Process -Id $ForwardProcess.Id -Force -ErrorAction SilentlyContinue
+        $script:BackendPortForward = $null
 
-    Remove-Item $PortForwardPidFile -Force -ErrorAction SilentlyContinue
-
-    throw "Backend não respondeu pela porta local $PortForwardPort dentro de 30 segundos."
+        throw $OriginalError
+    }
 }
 
 
