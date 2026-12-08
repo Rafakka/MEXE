@@ -89,46 +89,60 @@ function Assert-Path {
     Write-Host "$Name OK." -ForegroundColor Green
 }
 
-function Assert-Prerequisites {
 
-    Write-Host ""
-    Write-Host "== Checking prerequisites ==" -ForegroundColor Yellow
+function Assert-CommonPrerequisites {
+    Write-Host "`n== Common prerequisites ==" -ForegroundColor Yellow
 
-    Write-Host ""
-    Write-Host "[1/5] Docker"
+    Assert-Path -Path (Join-Path $MexeRoot "scripts") -Name "scripts directory"
+}
+
+function Assert-DockerPrerequisites {
+    Write-Host "`n== Docker prerequisites ==" -ForegroundColor Yellow
     Assert-Docker
+}
 
-    Write-Host ""
-    Write-Host "[2/5] kubectl"
-    Assert-Command `
-        -Command "kubectl" `
-        -Name "kubectl"
+function Assert-KubernetesPrerequisites {
+    Write-Host "`n== Kubernetes prerequisites ==" -ForegroundColor Yellow
+    Assert-Command -Command "kubectl" -Name "kubectl"
+}
 
-    Write-Host ""
-    Write-Host "[3/5] Kind"
-    Assert-Command `
-        -Command "kind" `
-        -Name "Kind"
+function Assert-KindPrerequisites {
+    Write-Host "`n== Kind provider prerequisites ==" -ForegroundColor Yellow
 
-    Write-Host ""
-    Write-Host "[4/5] Cluster configuration"
-    Assert-Path `
-        -Path (Join-Path $MexeRoot "cluster.yaml") `
-        -Name "cluster.yaml"
+    Assert-DockerPrerequisites
+    Assert-Command -Command "kind" -Name "Kind"
+    Assert-Path -Path (Join-Path $MexeRoot "cluster.yaml") -Name "cluster.yaml"
+}
 
-    Write-Host ""
-    Write-Host "[5/5] MEXE directories"
+function Assert-KubernetesDeploymentPrerequisites {
+    Write-Host "`n== Kubernetes deployment prerequisites ==" -ForegroundColor Yellow
 
-    Assert-Path `
-        -Path (Join-Path $MexeRoot "k8s") `
-        -Name "k8s directory"
+    Assert-KubernetesPrerequisites
+    Assert-Path -Path (Join-Path $MexeRoot "k8s") -Name "k8s directory"
+}
 
-    Assert-Path `
-        -Path (Join-Path $MexeRoot "scripts") `
-        -Name "scripts directory"
+function Assert-ModePrerequisites {
+    Assert-CommonPrerequisites
 
-    Write-Host ""
-    Write-Host "== Prerequisites OK ==" -ForegroundColor Green
+    switch ($Mode) {
+        "smoke" {
+            Assert-DockerPrerequisites
+            Assert-KubernetesPrerequisites
+        }
+        "kube" {
+            Assert-KindPrerequisites
+            Assert-KubernetesDeploymentPrerequisites
+        }
+        "func" {
+            Write-Host "Nenhum provider local necessário. O teste verificará o backend." -ForegroundColor Green
+        }
+        "all" {
+            Assert-KindPrerequisites
+            Assert-KubernetesDeploymentPrerequisites
+        }
+    }
+
+    Write-Host "`n== Prerequisites OK ==" -ForegroundColor Green
 }
 
 function Invoke-MexeScript {
@@ -159,7 +173,7 @@ function Invoke-MexeScript {
 
 try {
 
-    Assert-Prerequisites
+    Assert-ModePrerequisites
 
     Write-Host ""
     Write-Host "Modo selecionado: $Mode" -ForegroundColor Cyan
