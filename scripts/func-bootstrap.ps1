@@ -2,7 +2,7 @@
 $ErrorActionPreference = "Stop"
 
 $BackendUrl = "http://localhost:18000"
-$PortForwardProcess = $null
+$PortForward = $null
 
 . (Join-Path $PSScriptRoot "lib/kubernetes-connectivity.ps1")
 
@@ -49,7 +49,6 @@ function Wait-ForReady {
 try {
     $PortForward = Start-KubernetesPortForward -Service "mexe-backend" -LocalPort 18000 -RemotePort 8000
 
-    $PortForwardProcess = $PortForward.Process
     $BackendUrl = "http://localhost:$($PortForward.LocalPort)"
 
     Write-Host "`n[1/2] Backend Health"
@@ -61,5 +60,10 @@ try {
     Write-Host "`n=== FUNCTIONAL BOOTSTRAP PASSED ===" -ForegroundColor Green
 }
 finally {
-    Stop-KubernetesPortForward -Process $PortForward.Process -OutputFile $PortForward.OutputFile -ErrorFile $PortForward.ErrorFile
+    if ($PortForward) {
+        Stop-KubernetesPortForward `
+            -Process $PortForward.Process `
+            -OutputFile $PortForward.OutputFile `
+            -ErrorFile $PortForward.ErrorFile
+    }
 }
