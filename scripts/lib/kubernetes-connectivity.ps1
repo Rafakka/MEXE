@@ -1,4 +1,31 @@
 
+function Get-KubernetesProcessDiagnostics {
+    [CmdletBinding()]
+    param (
+        [string]$OutputFile,
+        [string]$ErrorFile
+    )
+
+    $Diagnostics = @()
+
+    foreach ($File in @($OutputFile, $ErrorFile)) {
+        if ($File -and (Test-Path -LiteralPath $File)) {
+            $Content = Get-Content -LiteralPath $File -Raw -ErrorAction SilentlyContinue
+
+            if (-not [string]::IsNullOrWhiteSpace($Content)) {
+                $Diagnostics += $Content.Trim()
+            }
+        }
+    }
+
+    if ($Diagnostics.Count -gt 0) {
+        return ($Diagnostics -join "`n")
+    }
+
+    return "Nenhuma mensagem adicional foi capturada pelo processo."
+}
+
+
 function Test-KubernetesPortForwardReady {
     [CmdletBinding()]
     param (
@@ -117,11 +144,16 @@ function Start-KubernetesPortForward {
 
     $Process = $null
 
+    $OutputFile = [System.IO.Path]::GetTempFileName()
+    $ErrorFile = [System.IO.Path]::GetTempFileName()
+
     try {
         $Process = Start-Process `
             -FilePath "kubectl" `
             -ArgumentList $Arguments `
-            -PassThru
+            -PassThru `
+            -RedirectStandardOutput $OutputFile `
+            -RedirectStandardError $ErrorFile
 
         if (-not $Process) {
             throw "Não foi possível iniciar o Kubernetes port-forward."
@@ -157,37 +189,61 @@ function Start-KubernetesPortForward {
         return [PSCustomObject]@{
             Process   = $Process
             LocalPort = $SelectedPort
+            OutputFile = $OutputFile
+            ErrorFile = $ErrorFile
         }
     }
     catch {
-        if ($Process) {
-            $Process.Refresh()
+       $OriginalError = $_.Exception.Message
 
-            if (-not $Process.HasExited) {
-                Stop-Process -Id $Process.Id -Force
+        try {
+            if ($Process) {
+                $Process.Refresh()
+
+                if (-not $Process.HasExited) {
+                    Stop-Process -Id $Process.Id -Force
+                }
             }
+
+            $Diagnostics = Get-KubernetesProcessDiagnostics `
+                -OutputFile $OutputFile `
+                -ErrorFile $ErrorFile
+        }
+        catch {
+            $Diagnostics = "Não foi possível recuperar os detalhes do processo: $($_.Exception.Message)"
+        }
+        finally {
+            Remove-Item -LiteralPath $OutputFile, $ErrorFile -Force -ErrorAction SilentlyContinue
         }
 
-        throw
-    }
+        throw "$OriginalError`nDetalhes do kubectl:`n$Diagnostics"
 }
 
 function Stop-KubernetesPortForward {
     [CmdletBinding()]
     param (
         [Parameter(Mandatory = $false)]
-        [System.Diagnostics.Process]$Process
+        [System.Diagnostics.Process]$Process,
+
+        [string]$OutputFile,
+
+        [string]$ErrorFile
     )
 
-    if (-not $Process) {
-        return
+    if ($Process) {
+        $Process.Refresh()
+
+        if (-not $Process.HasExited) {
+            Stop-Process -Id $Process.Id -Force
+            Write-Host "Port-forward encerrado." -ForegroundColor Yellow
+        }
     }
 
-    $Process.Refresh()
+    $TemporaryFiles = @($OutputFile, $ErrorFile) |
+        Where-Object { -not [string]::IsNullOrWhiteSpace($_) }
 
-    if (-not $Process.HasExited) {
-        Stop-Process -Id $Process.Id -Force
-        Write-Host "Port-forward encerrado." -ForegroundColor Yellow
+    if ($TemporaryFiles.Count -gt 0) {
+        Remove-Item -LiteralPath $TemporaryFiles -Force -ErrorAction SilentlyContinue
     }
 }
 

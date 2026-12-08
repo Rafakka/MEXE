@@ -61,5 +61,5 @@ try {
     Write-Host "`n=== FUNCTIONAL BOOTSTRAP PASSED ===" -ForegroundColor Green
 }
 finally {
-        Stop-KubernetesPortForward -Process $PortForwardProcess
+    Stop-KubernetesPortForward -Process $PortForward.Process -OutputFile $PortForward.OutputFile -ErrorFile $PortForward.ErrorFile
 }
