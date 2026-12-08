@@ -12,7 +12,6 @@ function Start-BackendPortForward {
         -FilePath "kubectl" `
         -ArgumentList "port-forward", "svc/mexe-backend", "18000:8000" `
         -PassThru `
-        -WindowStyle Hidden
 
     if (-not $Process) {
         throw "Não foi possível iniciar o port-forward."
