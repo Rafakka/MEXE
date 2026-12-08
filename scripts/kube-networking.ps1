@@ -1,7 +1,8 @@
 
 $ErrorActionPreference = "Stop"
 
-. (Join-Path $PSScriptRoot "lib/kind-images.ps1")
+. (Join-Path $PSScriptRoot "lib/docker-images.ps1")
+. (Join-Path $PSScriptRoot "providers/kind/images.ps1")
 
 $GatewayApiVersion = "1.6.3"
 $TraefikChartVersion = "42.4.1"

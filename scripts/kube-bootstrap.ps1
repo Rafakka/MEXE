@@ -3,11 +3,10 @@ param(
     [string]$BackendImage = "ghcr.io/rafakka/mexe-backend:latest",
 
     [switch]$RefreshImages
-
-
 )
 
-. (Join-Path $PSScriptRoot "lib/kind-images.ps1")
+. (Join-Path $PSScriptRoot "lib/docker-images.ps1")
+. (Join-Path $PSScriptRoot "providers/kind/images.ps1")
 
 $ErrorActionPreference = "Stop"
 
@@ -75,7 +74,7 @@ $FrontendImage = "mexe-frontend:latest"
 
 $FrontendRegistryImage = "ghcr.io/rafakka/mexe-frontend:latest"
 
-$GrafanaImage = "grafana/grafana:latest"
+$GrafanaImage = "grafana/grafana:13.2.0"
 
 $ClusterName = "mexe"
 
@@ -193,97 +192,6 @@ function Test-KindSecurityResults {
 
     Write-Host "Kind atualizado: security/results está visível no mount." -ForegroundColor Green
 }
-
-
-function Test-DockerImageExists {
-    param(
-        [Parameter(Mandatory = $true)]
-        [string]$Image
-    )
-
-    # docker image ls retorna uma lista vazia quando não encontra
-    # a imagem, sem gerar o erro esperado de docker image inspect.
-    $ImageIds = @(docker image ls --quiet --no-trunc $Image)
-
-    if ($LASTEXITCODE -ne 0) {
-        throw "Falha ao consultar o cache local do Docker."
-    }
-
-    return ($ImageIds.Count -gt 0)
-}
-
-
-function Ensure-LocalBuildImage {
-    param(
-        [Parameter(Mandatory = $true)]
-        [string]$Image,
-
-        [Parameter(Mandatory = $true)]
-        [string]$BuildContext
-    )
-
-    $ImageExists = Test-DockerImageExists -Image $Image
-
-    if (-not $ImageExists -or $RefreshImages) {
-
-        if ($RefreshImages) {
-            Write-Host "Reconstruindo imagem local: $Image"
-        }
-        else {
-            Write-Host "Imagem local ausente. Construindo: $Image"
-        }
-
-        docker build `
-            --tag $Image `
-            --file (Join-Path $BuildContext "Dockerfile") `
-            $BuildContext
-
-        if ($LASTEXITCODE -ne 0) {
-            throw "Falha ao construir a imagem '$Image'."
-        }
-    }
-    else {
-        Write-Host "Imagem local '$Image' encontrada. Reutilizando cache." -ForegroundColor Green
-    }
-}
-
-
-function Get-ImageFingerprint {
-    param(
-        [Parameter(Mandatory = $true)]
-        [string]$Image
-    )
-
-    if ($Image -like "ghcr.io/*") {
-        $InspectOutput = docker image inspect $Image --format '{{json .RepoDigests}}'
-
-        if ($LASTEXITCODE -ne 0) {
-            throw "Não foi possível inspecionar a imagem '$Image'."
-        }
-
-        $RepoDigests = @($InspectOutput | ConvertFrom-Json)
-        $Repository = $Image -replace ':[^/:]+$', ''
-
-        $RepoDigest = $RepoDigests |
-            Where-Object { $_ -like "$Repository@sha256:*" } |
-            Select-Object -First 1
-
-        if (-not $RepoDigest) {
-            throw "Não foi possível obter o digest do registry para '$Image'."
-        }
-
-        return $RepoDigest.Substring($RepoDigest.IndexOf("@") + 1)
-    }
-
-    $ImageId = docker image inspect $Image --format '{{.Id}}'
-
-    if ($LASTEXITCODE -ne 0) {
-        throw "Não foi possível obter o ID da imagem local '$Image'."
-    }
-
-    return $ImageId.Trim()
-}
-
 
 function Test-BackendLocalEndpoint {
 
@@ -598,7 +506,8 @@ if ($SecurityExporterEnabled) {
 
 Ensure-LocalBuildImage `
         -Image "mexe-security-exporter:latest" `
-        -BuildContext $SecurityExporterContext
+        -BuildContext $SecurityExporterContext `
+        -RefreshImages:$RefreshImages
 }
 
 if ($DependencyExporterEnabled) {
@@ -607,7 +516,8 @@ if ($DependencyExporterEnabled) {
 
 Ensure-LocalBuildImage `
     -Image "mexe-dependency-exporter:latest" `
-    -BuildContext $DependencyExporterContext
+    -BuildContext $DependencyExporterContext `
+    -RefreshImages:$RefreshImages
 }
 
 # ============================================================

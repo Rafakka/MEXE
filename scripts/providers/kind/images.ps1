@@ -4,7 +4,7 @@ function Ensure-KindImage {
         [Parameter(Mandatory = $true)]
         [string]$Image,
 
-        [Parameter(Mandatory)]
+        [Parameter(Mandatory = $true)]
         [string]$ClusterName,
 
         [string]$TempDirectory = [System.IO.Path]::GetTempPath(),
@@ -12,19 +12,12 @@ function Ensure-KindImage {
         [switch]$RefreshImages,
 
         [switch]$PullIfMissing
-
     )
 
     Write-Host ""
     Write-Host "Verificando imagem: $Image"
 
-    $ImageExists = $false
-
-    docker image inspect $Image *> $null
-
-    if ($LASTEXITCODE -eq 0) {
-        $ImageExists = $true
-    }
+    $ImageExists = Test-DockerImageExists -Image $Image
 
     # Decide se precisa baixar a imagem.
     $ShouldPull = $false
@@ -98,78 +91,91 @@ function Ensure-KindImage {
 
         kind load image-archive $ArchivePath --name $ClusterName
 
-
         if ($LASTEXITCODE -ne 0) {
             throw "Falha ao importar a imagem '$Image' no Kind."
         }
 
-
-    $NodeName = "$ClusterName-control-plane"
-
-    $ExpectedImage = $Image
-
-    $FirstComponent = ($Image -split '/', 2)[0]
-
-    $HasRegistry = (
-        $Image -match '/' -and
-        ($FirstComponent -match '[.:]' -or $FirstComponent -eq 'localhost')
-    )
-
-    if (-not $HasRegistry) {
-
-        if ($Image -notmatch '/') {
-            $ExpectedImage = "docker.io/library/$Image"
-        }
-        else {
-            $ExpectedImage = "docker.io/$Image"
-        }
-    }
-
-    $ImageFound = $false
-    $MaxAttempts = 15
-    $RetryInterval = 2
-
-    for ($Attempt = 1; $Attempt -le $MaxAttempts; $Attempt++) {
+        $NodeName = "$ClusterName-control-plane"
 
         $ImageCheck = docker exec $NodeName crictl images -o json
 
-        if ($LASTEXITCODE -eq 0) {
+        $ExpectedReferences = @($Image)
+
+        # Docker Hub pode adicionar o prefixo docker.io
+        # e o namespace library para imagens oficiais.
+        $FirstComponent = ($Image -split '/', 2)[0]
+
+        $HasRegistry = (
+            $Image -match '/' -and
+            ($FirstComponent -match '[.:]' -or $FirstComponent -eq 'localhost')
+        )
+
+        if (-not $HasRegistry) {
+
+            if ($Image -notmatch '/') {
+                $ExpectedReferences += "docker.io/library/$Image"
+            }
+            else {
+                $ExpectedReferences += "docker.io/$Image"
+            }
+        }
+
+        $ImageFound = $false
+        $MaxAttempts = 15
+
+        for ($Attempt = 1; $Attempt -le $MaxAttempts; $Attempt++) {
+
+            Write-Host "Verificando imagem no containerd ($Attempt/$MaxAttempts)..."
+
+            $ImageCheck = docker exec $NodeName crictl images -o json
+
+            if ($LASTEXITCODE -ne 0) {
+                throw "Não foi possível consultar as imagens no node '$NodeName'."
+            }
 
             try {
                 $Images = $ImageCheck | ConvertFrom-Json -ErrorAction Stop
-
-                if ($null -ne $Images.images) {
-
-                    $ImageFound = @(
-                        $Images.images | Where-Object {
-                            @($_.repoTags) -contains $Image -or
-                            @($_.repoTags) -contains $ExpectedImage
-                        }
-                    ).Count -gt 0
-                }
             }
             catch {
-                $ImageFound = $false
+                throw "Resposta JSON inválida ao consultar as imagens do node '$NodeName'."
+            }
+
+            if ($null -eq $Images.images) {
+                throw "Resposta inválida: propriedade 'images' não encontrada no node '$NodeName'."
+            }
+
+            foreach ($NodeImage in $Images.images) {
+
+                $RepoTags = @($NodeImage.repoTags)
+
+                foreach ($ExpectedReference in $ExpectedReferences) {
+
+                    if ($RepoTags -contains $ExpectedReference) {
+                        $ImageFound = $true
+                        break
+                    }
+                }
+
+                if ($ImageFound) {
+                    break
+                }
+            }
+
+            if ($ImageFound) {
+                break
+            }
+
+            if ($Attempt -lt $MaxAttempts) {
+                Start-Sleep -Seconds 2
             }
         }
 
-        if ($ImageFound) {
-            break
+        if (-not $ImageFound) {
+            throw "A imagem '$Image' não foi encontrada no containerd do Kind após $MaxAttempts tentativas."
         }
 
-        if ($Attempt -lt $MaxAttempts) {
-            Write-Host "Imagem ainda não visível no containerd. Tentativa $Attempt/$MaxAttempts..."
-            Start-Sleep -Seconds $RetryInterval
-        }
-    }
+        Write-Host "Imagem '$Image' carregada e verificada no Kind." -ForegroundColor Green
 
-    if (-not $ImageFound) {
-        throw "A imagem '$Image' não foi encontrada no containerd do Kind após $MaxAttempts tentativas."
-    }
-
-Write-Host "Imagem '$Image' carregada no Kind." -ForegroundColor Green
-
-        Write-Host "Imagem '$Image' carregada no Kind." -ForegroundColor Green
     }
     finally {
 
@@ -178,3 +184,4 @@ Write-Host "Imagem '$Image' carregada no Kind." -ForegroundColor Green
         }
     }
 }
+

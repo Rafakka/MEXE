@@ -8,7 +8,8 @@ $ScriptRoot = $PSScriptRoot
 $FilesToCheck = @(
     "kube-bootstrap.ps1",
     "kube-networking.ps1",
-    "lib/kind-images.ps1"
+    "lib/docker-images.ps1",
+    "providers/kind/images.ps1"
 )
 
 Write-Host ""
