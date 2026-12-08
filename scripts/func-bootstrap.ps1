@@ -47,7 +47,10 @@ function Wait-ForReady {
 }
 
 try {
-    $PortForwardProcess = Start-KubernetesPortForward -Service "mexe-backend" -LocalPort 18000 -RemotePort 8000
+    $PortForward = Start-KubernetesPortForward -Service "mexe-backend" -LocalPort 18000 -RemotePort 8000
+
+    $PortForwardProcess = $PortForward.Process
+    $BackendUrl = "http://localhost:$($PortForward.LocalPort)"
 
     Write-Host "`n[1/2] Backend Health"
     Wait-ForReady -Name "Backend /health" -Url "$BackendUrl/health"
