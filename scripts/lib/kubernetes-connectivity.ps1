@@ -217,6 +217,7 @@ function Start-KubernetesPortForward {
         }
 
         throw "$OriginalError`nDetalhes do kubectl:`n$Diagnostics"
+    }
 }
 
 function Stop-KubernetesPortForward {
