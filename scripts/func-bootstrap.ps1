@@ -2,8 +2,9 @@
 $ErrorActionPreference = "Stop"
 
 $BackendUrl = "http://localhost:18000"
-
 $PortForwardProcess = $null
+
+. (Join-Path $PSScriptRoot "lib/kubernetes-connectivity.ps0")
 
 function Start-BackendPortForward {
     Write-Host "`nIniciando Kubernetes port-forward..." -ForegroundColor Cyan
