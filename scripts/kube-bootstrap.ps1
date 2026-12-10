@@ -239,11 +239,6 @@ function Ensure-BackendPortForward {
         -Address "0.0.0.0" `
         -StartupTimeoutSeconds 15
 
-    Write-Host "DEBUG | PID: $($Connection.Process.Id)"
-    Write-Host "DEBUG | Porta selecionada: $($Connection.LocalPort)"
-    Write-Host "DEBUG | TCP ready: $(Test-KubernetesPortForwardReady -Port $Connection.LocalPort)"
-    Write-Host "DEBUG | HTTP ready: $(Test-BackendLocalEndpoint -Port $Connection.LocalPort)"
-
     $script:BackendPortForward = $Connection
     $script:PortForwardPort = $Connection.LocalPort
 
