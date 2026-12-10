@@ -161,6 +161,27 @@ function Update-SecurityResults {
     }
 }
 
+function Test-BackendLocalEndpoint {
+    [CmdletBinding()]
+    param (
+        [ValidateRange(1, 65535)]
+        [int]$Port = $PortForwardPort
+    )
+
+    try {
+        $Response = Invoke-WebRequest `
+            -Uri "http://127.0.0.1:$Port/ready" `
+            -Method Get `
+            -TimeoutSec 5 `
+            -UseBasicParsing `
+            -ErrorAction Stop
+
+        return ($Response.StatusCode -eq 200)
+    }
+    catch {
+        return $false
+    }
+}
 
 function Ensure-BackendPortForward {
 
