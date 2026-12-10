@@ -68,105 +68,6 @@ function Reset-KindCluster {
         }
     }
 
-}
-
-function Connect-KindCluster {
-    [CmdletBinding()]
-    param (
-        [Parameter(Mandatory = $true)]
-        [ValidateNotNullOrEmpty()]
-        [string]$ClusterName,
-
-        [Parameter(Mandatory = $true)]
-        [ValidateNotNullOrEmpty()]
-        [string]$KubeconfigPath
-    )
-
-    $ErrorActionPreference = "Stop"
-
-    $ControlPlaneName = "$ClusterName-control-plane"
-
-    Write-Host "`nVerificando container do control-plane..." -ForegroundColor Cyan
-
-    $ControlPlaneRunning = docker inspect `
-        --format '{{.State.Running}}' `
-        $ControlPlaneName 2>$null
-
-    if ($LASTEXITCODE -ne 0) {
-        throw "Não foi possível localizar o container '$ControlPlaneName'."
-    }
-
-    if ($ControlPlaneRunning.Trim() -ne "true") {
-        throw "O container '$ControlPlaneName' não está em execução."
-    }
-
-    Write-Host "Control-plane em execução." -ForegroundColor Green
-
-    Write-Host "`nExportando kubeconfig do Kind..." -ForegroundColor Cyan
-
-    kind export kubeconfig `
-        --name $ClusterName `
-        --kubeconfig $KubeconfigPath
-
-    if ($LASTEXITCODE -ne 0) {
-        throw "Não foi possível exportar o kubeconfig."
-    }
-
-    $env:KUBECONFIG = $KubeconfigPath
-
-    kubectl config use-context "kind-$ClusterName"
-
-    if ($LASTEXITCODE -ne 0) {
-        throw "Não foi possível selecionar o contexto kind-$ClusterName."
-    }
-
-    Write-Host "Kubeconfig configurado." -ForegroundColor Green
-}
-
-
-function Test-KindSecurityResults {
-    [CmdletBinding()]
-    param (
-        [Parameter(Mandatory = $true)]
-        [string]$ClusterName,
-
-        [Parameter(Mandatory = $true)]
-        [bool]$SecurityExporterEnabled,
-
-        [Parameter(Mandatory = $true)]
-        [string]$SecurityResultsDir
-    )
-
-    Write-Host "`nVerificando security/results dentro do Kind..."
-
-    if (-not $SecurityExporterEnabled) {
-        Write-Host "Security exporter desabilitado. Verificação ignorada." -ForegroundColor Yellow
-        return
-    }
-
-    $CurrentDir = Join-Path $SecurityResultsDir "current"
-
-    if (-not (Test-Path $CurrentDir -PathType Container)) {
-        Write-Warning "Diretório security/results/current não encontrado no host."
-        Write-Warning "Observe o mecanismo de atualização."
-        return
-    }
-
-    $NodeContainer = "$ClusterName-control-plane"
-
-    docker exec $NodeContainer sh -c `
-        "test -d /mnt/mexe-security-results/current"
-
-    if ($LASTEXITCODE -ne 0) {
-        Write-Warning "Kind não está vendo security/results/current."
-        Write-Warning "Observe o mecanismo de atualização."
-        return
-    }
-
-    Write-Host "Kind atualizado: security/results está visível no mount." -ForegroundColor Green
-}
-
-
     # ------------------------------------------------------------
     # Remover container órfão
     # ------------------------------------------------------------
@@ -266,3 +167,102 @@ function Test-KindSecurityResults {
         ControlPlane    = $ControlPlaneName
         SecurityMounted = $SecurityExporterEnabled
     }
+    }
+
+function Connect-KindCluster {
+    [CmdletBinding()]
+    param (
+        [Parameter(Mandatory = $true)]
+        [ValidateNotNullOrEmpty()]
+        [string]$ClusterName,
+
+        [Parameter(Mandatory = $true)]
+        [ValidateNotNullOrEmpty()]
+        [string]$KubeconfigPath
+    )
+
+    $ErrorActionPreference = "Stop"
+
+    $ControlPlaneName = "$ClusterName-control-plane"
+
+    Write-Host "`nVerificando container do control-plane..." -ForegroundColor Cyan
+
+    $ControlPlaneRunning = docker inspect `
+        --format '{{.State.Running}}' `
+        $ControlPlaneName 2>$null
+
+    if ($LASTEXITCODE -ne 0) {
+        throw "Não foi possível localizar o container '$ControlPlaneName'."
+    }
+
+    if ($ControlPlaneRunning.Trim() -ne "true") {
+        throw "O container '$ControlPlaneName' não está em execução."
+    }
+
+    Write-Host "Control-plane em execução." -ForegroundColor Green
+
+    Write-Host "`nExportando kubeconfig do Kind..." -ForegroundColor Cyan
+
+    kind export kubeconfig `
+        --name $ClusterName `
+        --kubeconfig $KubeconfigPath
+
+    if ($LASTEXITCODE -ne 0) {
+        throw "Não foi possível exportar o kubeconfig."
+    }
+
+    $env:KUBECONFIG = $KubeconfigPath
+
+    kubectl config use-context "kind-$ClusterName"
+
+    if ($LASTEXITCODE -ne 0) {
+        throw "Não foi possível selecionar o contexto kind-$ClusterName."
+    }
+
+    Write-Host "Kubeconfig configurado." -ForegroundColor Green
+}
+
+
+function Test-KindSecurityResults {
+    [CmdletBinding()]
+    param (
+        [Parameter(Mandatory = $true)]
+        [string]$ClusterName,
+
+        [Parameter(Mandatory = $true)]
+        [bool]$SecurityExporterEnabled,
+
+        [Parameter(Mandatory = $true)]
+        [string]$SecurityResultsDir
+    )
+
+    Write-Host "`nVerificando security/results dentro do Kind..."
+
+    if (-not $SecurityExporterEnabled) {
+        Write-Host "Security exporter desabilitado. Verificação ignorada." -ForegroundColor Yellow
+        return
+    }
+
+    $CurrentDir = Join-Path $SecurityResultsDir "current"
+
+    if (-not (Test-Path $CurrentDir -PathType Container)) {
+        Write-Warning "Diretório security/results/current não encontrado no host."
+        Write-Warning "Observe o mecanismo de atualização."
+        return
+    }
+
+    $NodeContainer = "$ClusterName-control-plane"
+
+    docker exec $NodeContainer sh -c `
+        "test -d /mnt/mexe-security-results/current"
+
+    if ($LASTEXITCODE -ne 0) {
+        Write-Warning "Kind não está vendo security/results/current."
+        Write-Warning "Observe o mecanismo de atualização."
+        return
+    }
+
+    Write-Host "Kind atualizado: security/results está visível no mount." -ForegroundColor Green
+}
+
+
