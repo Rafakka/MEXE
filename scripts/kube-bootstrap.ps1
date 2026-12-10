@@ -461,8 +461,6 @@ Write-Host "Kubernetes OK." -ForegroundColor Green
 
 Write-Host "`nGarantindo imagens locais no Kind..."
 
-docker exec "$ClusterName-control-plane" crictl images
-
 # ------------------------------------------------------------
 # Carregar imagens remotas
 # ------------------------------------------------------------
