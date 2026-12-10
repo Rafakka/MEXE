@@ -7,6 +7,7 @@ param(
 
 . (Join-Path $PSScriptRoot "lib/docker-images.ps1")
 . (Join-Path $PSScriptRoot "providers/kind/images.ps1")
+. (Join-Path $PSScriptRoot "providers/kind/cluster.ps1")
 . (Join-Path $PSScriptRoot "lib/kubernetes-connectivity.ps1")
 
 $ErrorActionPreference = "Stop"
@@ -14,6 +15,7 @@ $ErrorActionPreference = "Stop"
 $MexeRoot = Split-Path $PSScriptRoot -Parent
 $TempDirectory = [System.IO.Path]::GetTempPath()
 $EnvFile = Join-Path $MexeRoot ".env"
+
 # ------------------------------------------------------------
 # Carregar GITLAB_TOKEN
 # ------------------------------------------------------------
@@ -116,8 +118,6 @@ New-Item `
 
 $env:KUBECONFIG = $KubeconfigPath
 
-$env:KIND_EXPERIMENTAL_PROVIDER = "docker"
-
 # ===================================================
 # Functions
 # ===================================================
@@ -158,58 +158,6 @@ function Update-SecurityResults {
         Write-Host "security/results sincronizado com o Git." -ForegroundColor Green
     }    finally {
         Pop-Location
-    }
-}
-
-function Test-KindSecurityResults {
-    Write-Host "`nVerificando security/results dentro do Kind..."
-
-    if (-not $SecurityExporterEnabled) {
-        Write-Host "Security exporter desabilitado. Verificação ignorada." -ForegroundColor Yellow
-        return
-    }
-
-    $CurrentDir = Join-Path $SecurityResultsDir "current"
-
-    if (-not (Test-Path $CurrentDir -PathType Container)) {
-        Write-Warning "Diretório security/results/current não encontrado no host."
-        Write-Warning "Observe o mecanismo de atualização."
-        return
-    }
-
-    $NodeContainer = "$ClusterName-control-plane"
-
-    docker exec $NodeContainer sh -c `
-        "test -d /mnt/mexe-security-results/current"
-
-    if ($LASTEXITCODE -ne 0) {
-        Write-Warning "Kind não está vendo security/results/current."
-        Write-Warning "Observe o mecanismo de atualização."
-        return
-    }
-
-    Write-Host "Kind atualizado: security/results está visível no mount." -ForegroundColor Green
-}
-
-function Test-BackendLocalEndpoint {
-    [CmdletBinding()]
-    param (
-        [ValidateRange(1, 65535)]
-        [int]$Port = $PortForwardPort
-    )
-
-    try {
-        $Response = Invoke-WebRequest `
-            -Uri "http://127.0.0.1:$Port/ready" `
-            -Method Get `
-            -TimeoutSec 5 `
-            -UseBasicParsing `
-            -ErrorAction Stop
-
-        return ($Response.StatusCode -eq 200)
-    }
-    catch {
-        return $false
     }
 }
 
@@ -340,107 +288,13 @@ Update-SecurityResults
 
 Write-Host "`n[2/4] Preparando cluster Kind..." -ForegroundColor Cyan
 
-if (-not (Test-Path $ClusterConfig)) {
-    throw "Configuração do Kind não encontrada: $ClusterConfig"
-}
+$Cluster = Reset-KindCluster `
+    -ClusterName $ClusterName `
+    -ClusterConfig $ClusterConfig `
+    -SecurityExporterEnabled $SecurityExporterEnabled `
+    -SecurityResultsDir $SecurityResultsDir
 
-# ------------------------------------------------------------
-# Remove cluster Kind existente
-# ------------------------------------------------------------
-
-$KindClusters = @(kind get clusters 2>&1)
-$KindExitCode = $LASTEXITCODE
-
-if ($KindExitCode -eq 0) {
-
-    if ($KindClusters -contains $ClusterName) {
-
-        Write-Host "Removendo cluster '$ClusterName' existente..." `
-            -ForegroundColor Yellow
-
-        kind delete cluster --name $ClusterName
-
-        if ($LASTEXITCODE -ne 0) {
-            throw "Falha ao remover o cluster '$ClusterName'."
-        }
-    }
-}
-else {
-
-    $NoClustersFound = $KindClusters -match "No kind clusters found"
-
-    if (-not $NoClustersFound) {
-        throw "Falha ao consultar os clusters Kind: $KindClusters"
-    }
-}
-
-# ------------------------------------------------------------
-# Remove container órfão, caso exista
-# ------------------------------------------------------------
-
-$ControlPlaneName = "$ClusterName-control-plane"
-
-$ExistingContainer = docker ps -a `
-    --filter "name=^/$ControlPlaneName$" `
-    --format "{{.Names}}"
-
-if ($ExistingContainer -contains $ControlPlaneName) {
-
-    Write-Host "Removendo container órfão '$ControlPlaneName'..." `
-        -ForegroundColor Yellow
-
-    docker rm -f $ControlPlaneName
-
-    if ($LASTEXITCODE -ne 0) {
-        throw "Falha ao remover container '$ControlPlaneName'."
-    }
-}
-
-# ------------------------------------------------------------
-# Gera configuração temporária do Kind
-# ------------------------------------------------------------
-
-$KindConfig = Join-Path $TempDirectory "mexe-kind.yaml"
-
-$ClusterYaml = Get-Content $ClusterConfig -Raw
-
-if ($SecurityExporterEnabled) {
-
-    $SecurityMount = @"
-    extraMounts:
-      - hostPath: $SecurityResultsDir
-        containerPath: /mnt/mexe-security-results
-        readOnly: true
-"@
-
-    $ClusterYaml = $ClusterYaml -replace `
-        '(?m)^(\s+image:\s+kindest/node:[^\r\n]+)', `
-        "`$1`n$SecurityMount"
-}
-
-Set-Content `
-    -Path $KindConfig `
-    -Value $ClusterYaml `
-    -Encoding UTF8
-
-Write-Host "Configuração temporária do Kind criada."
-Write-Host "Conteúdo:"
-Get-Content $KindConfig
-
-kind create cluster `
-    --config $KindConfig `
-    --name $ClusterName `
-    --wait 5m `
-    --retain
-
-if ($LASTEXITCODE -ne 0) {
-    throw "Falha ao criar o cluster '$ClusterName'."
-}
-
-Remove-Item `
-    -Path $KindConfig `
-    -Force `
-    -ErrorAction SilentlyContinue
+Write-Host "Cluster preparado: $($Cluster.ClusterName)" -ForegroundColor Green
 
 
 # ============================================================
@@ -529,55 +383,13 @@ else {
 }
 
 
-# ============================================================
-# 3. Kubernetes
-# ============================================================
-
-Write-Host "`n[3/4] Aguardando Kubernetes..."
-
 # ------------------------------------------------------------
-# Verificar se o container do control-plane está em execução
+# Conectar ao cluster
 # ------------------------------------------------------------
 
-$ControlPlaneRunning = docker inspect `
-    --format '{{.State.Running}}' `
-    "$ClusterName-control-plane" 2>$null
-
-if ($LASTEXITCODE -ne 0) {
-    throw "Não foi possível localizar o container do control-plane."
-}
-
-if ($ControlPlaneRunning.Trim() -ne "true") {
-    throw "O container do control-plane existe, mas não está em execução. Verifique o Docker."
-}
-
-Write-Host "Container do control-plane em execução." `
-    -ForegroundColor Green
-
-# ------------------------------------------------------------
-# Atualizar o kubeconfig usando o próprio Kind
-# ------------------------------------------------------------
-
-Write-Host "`nConfigurando kubeconfig isolado do Kind..."
-
-kind export kubeconfig `
-    --name $ClusterName `
-    --kubeconfig $KubeconfigPath
-
-if ($LASTEXITCODE -ne 0) {
-    throw "Não foi possível exportar o kubeconfig do Kind."
-}
-
-$env:KUBECONFIG = $KubeconfigPath
-
-kubectl config use-context "kind-$ClusterName"
-
-if ($LASTEXITCODE -ne 0) {
-    throw "Não foi possível selecionar o contexto kind-$ClusterName."
-}
-
-Write-Host "Kubeconfig isolado: $KubeconfigPath" `
-    -ForegroundColor Green
+Connect-KindCluster `
+    -ClusterName $ClusterName `
+    -KubeconfigPath $KubeconfigPath
 
 # ------------------------------------------------------------
 # Aguardar o API Server responder
@@ -916,7 +728,10 @@ Write-Host "Kubernetes Networking configurado." -ForegroundColor Green
 
 Write-Host "`n=== Kubernetes pronto ===" -ForegroundColor Green
 
-Test-KindSecurityResults
+Test-KindSecurityResults `
+    -ClusterName $ClusterName `
+    -SecurityExporterEnabled $SecurityExporterEnabled `
+    -SecurityResultsDir $SecurityResultsDir
 
 Write-Host "`nNodes:"
 kubectl get nodes
