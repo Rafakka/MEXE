@@ -375,37 +375,18 @@ if ($DependencyExporterEnabled) {
     $LocalKindImages += "mexe-dependency-exporter:latest"
 }
 
-Write-Host "`nVerificando imagem do frontend..." -ForegroundColor Cyan
+Write-Host "`nPreparando e distribuindo frontend..." -ForegroundColor Cyan
 
-$FrontendExists = Test-DockerImageExists -Image $FrontendImage
+Ensure-ManagedImageAvailable `
+    -Definition $FrontendImage `
+    -RefreshImages:$RefreshImages `
+    -DistributeImage {
+        param($Image)
 
-if ($RefreshImages -or -not $FrontendExists) {
-
-    if ($RefreshImages) {
-        Write-Host "Atualizando frontend pelo GHCR..."
+        Ensure-KindImage `
+            -Image $Image `
+            -ClusterName $ClusterName
     }
-    else {
-        Write-Host "Frontend ausente localmente. Procurando no GHCR..."
-    }
-
-    docker pull $FrontendRegistryImage
-
-    if ($LASTEXITCODE -ne 0) {
-        throw "Falha ao baixar '$FrontendRegistryImage'."
-    }
-
-    docker tag $FrontendRegistryImage $FrontendImage
-
-    if ($LASTEXITCODE -ne 0) {
-        throw "Falha ao aplicar a tag '$FrontendImage'."
-    }
-
-    Write-Host "Imagem do frontend preparada." -ForegroundColor Green
-}
-else {
-    Write-Host "Imagem local '$FrontendImage' encontrada. Reutilizando cache." -ForegroundColor Green
-}
-
 
 # ------------------------------------------------------------
 # Conectar ao cluster
@@ -486,7 +467,7 @@ foreach ($Image in $LocalKindImages) {
     Ensure-KindImage `
         -Image $Image `
         -ClusterName $ClusterName
-}
+    }
 
 $BackendFingerprint = Get-ImageFingerprint -Image $BackendImage
 
