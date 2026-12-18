@@ -340,25 +340,32 @@ $LocalKindImages = @()
 # Preparar imagens dos exporters locais
 # ============================================================
 
-
 if ($SecurityExporterEnabled) {
 
     $SecurityExporterContext = Join-Path (Join-Path $MexeRoot "security") "exporter"
 
-Ensure-LocalBuildImage `
-        -Image "mexe-security-exporter:latest" `
-        -BuildContext $SecurityExporterContext `
-        -RefreshImages:$RefreshImages
+    $SecurityExporterImage = @{
+        Name          = "security-exporter"
+        SourceImage   = "mexe-security-exporter:latest"
+        RuntimeImage  = "mexe-security-exporter:latest"
+        Acquisition   = "Build"
+        BuildContext  = $SecurityExporterContext
+        PullIfMissing = $false
+    }
 }
 
 if ($DependencyExporterEnabled) {
 
     $DependencyExporterContext = Join-Path $MexeRoot "dependency-exporter"
 
-Ensure-LocalBuildImage `
-    -Image "mexe-dependency-exporter:latest" `
-    -BuildContext $DependencyExporterContext `
-    -RefreshImages:$RefreshImages
+    $DependencyExporterImage = @{
+        Name          = "dependency-exporter"
+        SourceImage   = "mexe-dependency-exporter:latest"
+        RuntimeImage  = "mexe-dependency-exporter:latest"
+        Acquisition   = "Build"
+        BuildContext  = $DependencyExporterContext
+        PullIfMissing = $false
+    }
 }
 
 # ============================================================
