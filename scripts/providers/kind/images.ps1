@@ -7,7 +7,7 @@ function Ensure-KindImage {
         [Parameter(Mandatory = $true)]
         [string]$ClusterName,
 
-        [string]$TempDirectory = [System.IO.Path]::GetTempPath(),
+        [string]$TempDirectory = [System.IO.Path]::GetTempPath()
 
     )
 
