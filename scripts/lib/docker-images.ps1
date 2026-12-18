@@ -95,3 +95,62 @@ function Ensure-LocalBuildImage {
         Write-Host "Imagem local '$Image' encontrada. Reutilizando cache." -ForegroundColor Green
     }
 }
+
+function Ensure-LocalPullImage {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$SourceImage,
+
+        [Parameter(Mandatory = $true)]
+        [string]$RuntimeImage,
+
+        [switch]$PullIfMissing,
+
+        [switch]$RefreshImages
+    )
+
+    $RuntimeExists = Test-DockerImageExists -Image $RuntimeImage
+
+    if ($RuntimeExists -and -not $RefreshImages) {
+        Write-Host "Imagem de runtime '$RuntimeImage' encontrada. Reutilizando cache." -ForegroundColor Green
+        return
+    }
+
+    $SourceExists = Test-DockerImageExists -Image $SourceImage
+
+    if ($RefreshImages -or -not $SourceExists) {
+
+        if (-not $RefreshImages -and -not $PullIfMissing) {
+            throw "Imagem de origem '$SourceImage' não encontrada e PullIfMissing está desabilitado."
+        }
+
+        if ($RefreshImages) {
+            Write-Host "Atualizando imagem de origem: $SourceImage"
+        }
+        else {
+            Write-Host "Imagem de origem ausente. Baixando: $SourceImage"
+        }
+
+        docker pull $SourceImage
+
+        if ($LASTEXITCODE -ne 0) {
+            throw "Falha ao baixar a imagem '$SourceImage'."
+        }
+    }
+
+    if ($SourceImage -ne $RuntimeImage) {
+        Write-Host "Aplicando tag local: $SourceImage -> $RuntimeImage"
+
+        docker tag $SourceImage $RuntimeImage
+
+        if ($LASTEXITCODE -ne 0) {
+            throw "Falha ao aplicar a tag '$RuntimeImage' na imagem '$SourceImage'."
+        }
+    }
+
+    if (-not (Test-DockerImageExists -Image $RuntimeImage)) {
+        throw "Imagem de runtime '$RuntimeImage' não está disponível após a aquisição."
+    }
+
+    Write-Host "Imagem de runtime '$RuntimeImage' preparada." -ForegroundColor Green
+}
