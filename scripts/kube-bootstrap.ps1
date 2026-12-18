@@ -5,7 +5,7 @@ param(
     [switch]$RefreshImages
 )
 
-. (Join-Path $PSScriptRoot "lib/docker-images.ps1")
+. (Join-Path $PSScriptRoot "lib/image-manager.ps1")
 . (Join-Path $PSScriptRoot "providers/kind/images.ps1")
 . (Join-Path $PSScriptRoot "providers/kind/cluster.ps1")
 . (Join-Path $PSScriptRoot "lib/kubernetes-connectivity.ps1")
@@ -70,9 +70,14 @@ $GrafanaSecretName = "grafana-secrets"
 
 $GrafanaSecretKey = "gitlab-token"
 
-$FrontendImage = "mexe-frontend:latest"
-
-$FrontendRegistryImage = "ghcr.io/rafakka/mexe-frontend:latest"
+$FrontendImage = @{
+    Name          = "frontend"
+    SourceImage   = "ghcr.io/rafakka/mexe-frontend:latest"
+    RuntimeImage  = "mexe-frontend:latest"
+    Acquisition   = "Pull"
+    BuildContext  = $null
+    PullIfMissing = $true
+}
 
 $GrafanaImage = "grafana/grafana:13.2.0"
 
@@ -329,9 +334,7 @@ $RemoteKindImages = @(
     $GrafanaImage
 )
 
-$LocalKindImages = @(
-    $FrontendImage
-)
+$LocalKindImages = @()
 
 # ============================================================
 # Preparar imagens dos exporters locais
