@@ -1,7 +1,7 @@
 
 $ErrorActionPreference = "Stop"
 
-. (Join-Path $PSScriptRoot "lib/docker-images.ps1")
+. (Join-Path $PSScriptRoot "lib/image-manager.ps1")
 . (Join-Path $PSScriptRoot "providers/kind/images.ps1")
 
 $GatewayApiVersion = "1.6.3"
@@ -9,6 +9,15 @@ $TraefikChartVersion = "42.4.1"
 
 $TraefikReleaseName = "traefik"
 $TraefikNamespace = "traefik"
+
+$TraefikImage = @{
+    Name          = "traefik"
+    SourceImage   = "traefik:v3.7.19"
+    RuntimeImage  = "traefik:v3.7.19"
+    Acquisition   = "Pull"
+    BuildContext  = $null
+    PullIfMissing = $true
+}
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
 
@@ -131,10 +140,15 @@ if ($LASTEXITCODE -ne 0) {
 
 Write-Host "`n=== Installing Traefik ===" -ForegroundColor Cyan
 
-Ensure-KindImage `
-    -Image "traefik:v3.7.19" `
-    -ClusterName "mexe" `
-    -PullIfMissing
+Ensure-ManagedImageAvailable `
+    -Definition $TraefikImage `
+    -DistributeImage {
+        param($Image)
+
+        Ensure-KindImage `
+            -Image $Image `
+            -ClusterName "mexe"
+    }
 
 helm upgrade --install $TraefikReleaseName traefik/traefik `
     --namespace $TraefikNamespace `
