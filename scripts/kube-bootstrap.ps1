@@ -79,7 +79,23 @@ $FrontendImage = @{
     PullIfMissing = $true
 }
 
-$GrafanaImage = "grafana/grafana:13.2.0"
+$BackendImageDefinition = @{
+    Name          = "backend"
+    SourceImage   = $BackendImage
+    RuntimeImage  = $BackendImage
+    Acquisition   = "Pull"
+    BuildContext  = $null
+    PullIfMissing = $true
+}
+
+$GrafanaImageDefinition = @{
+    Name          = "grafana"
+    SourceImage   = "grafana/grafana:13.2.0"
+    RuntimeImage  = "grafana/grafana:13.2.0"
+    Acquisition   = "Pull"
+    BuildContext  = $null
+    PullIfMissing = $true
+}
 
 $ClusterName = "mexe"
 
@@ -324,19 +340,6 @@ Write-Host "Cluster preparado: $($Cluster.ClusterName)" -ForegroundColor Green
 
 
 # ============================================================
-# Garantir imagens locais no Kind
-# ============================================================
-
-Write-Host "`nGarantindo imagens locais no Kind..."
-
-$RemoteKindImages = @(
-    $BackendImage
-    $GrafanaImage
-)
-
-$LocalKindImages = @()
-
-# ============================================================
 # Preparar imagens dos exporters locais
 # ============================================================
 
@@ -375,12 +378,31 @@ if ($DependencyExporterEnabled) {
 Write-Host "`nRegistrando imagens dos exporters locais..." -ForegroundColor Cyan
 
 if ($SecurityExporterEnabled) {
-    $LocalKindImages += "mexe-security-exporter:latest"
+    Ensure-ManagedImageAvailable `
+        -Definition $SecurityExporterImage `
+        -RefreshImages:$RefreshImages `
+        -DistributeImage {
+            param($Image)
+
+            Ensure-KindImage `
+                -Image $Image `
+                -ClusterName $ClusterName
+        }
 }
 
 if ($DependencyExporterEnabled) {
-    $LocalKindImages += "mexe-dependency-exporter:latest"
+    Ensure-ManagedImageAvailable `
+        -Definition $DependencyExporterImage `
+        -RefreshImages:$RefreshImages `
+        -DistributeImage {
+            param($Image)
+
+            Ensure-KindImage `
+                -Image $Image `
+                -ClusterName $ClusterName
+        }
 }
+
 
 Write-Host "`nPreparando e distribuindo frontend..." -ForegroundColor Cyan
 
@@ -394,6 +416,7 @@ Ensure-ManagedImageAvailable `
             -Image $Image `
             -ClusterName $ClusterName
     }
+
 
 # ------------------------------------------------------------
 # Conectar ao cluster
@@ -450,32 +473,31 @@ if ($LASTEXITCODE -ne 0) {
 
 Write-Host "Kubernetes OK." -ForegroundColor Green
 
-Write-Host "`nGarantindo imagens locais no Kind..."
+Write-Host "`nPreparando e distribuindo backend..." -ForegroundColor Cyan
 
-# ------------------------------------------------------------
-# Carregar imagens remotas
-# ------------------------------------------------------------
+Ensure-ManagedImageAvailable `
+    -Definition $BackendImageDefinition `
+    -RefreshImages:$RefreshImages `
+    -DistributeImage {
+        param($Image)
 
-foreach ($Image in $RemoteKindImages) {
-
-    Ensure-KindImage `
-        -Image $Image `
-        -ClusterName $ClusterName `
-        -RefreshImages:$RefreshImages `
-        -PullIfMissing
-}
-
-# ------------------------------------------------------------
-# Carregar imagens locais
-# ------------------------------------------------------------
-
-foreach ($Image in $LocalKindImages) {
-
-    Ensure-KindImage `
-        -Image $Image `
-        -ClusterName $ClusterName
+        Ensure-KindImage `
+            -Image $Image `
+            -ClusterName $ClusterName
     }
 
+Write-Host "`nPreparando e distribuindo Grafana..." -ForegroundColor Cyan
+
+Ensure-ManagedImageAvailable `
+    -Definition $GrafanaImageDefinition `
+    -RefreshImages:$RefreshImages `
+    -DistributeImage {
+        param($Image)
+
+        Ensure-KindImage `
+            -Image $Image `
+            -ClusterName $ClusterName
+    }
 $BackendFingerprint = Get-ImageFingerprint -Image $BackendImage
 
 Write-Host "Fingerprint desejado do backend: $BackendFingerprint"
