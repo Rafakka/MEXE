@@ -91,3 +91,29 @@ function Ensure-ManagedImage {
 }
 
 
+function Ensure-ManagedImageAvailable {
+    param(
+        [Parameter(Mandatory = $true)]
+        [hashtable]$Definition,
+
+        [Parameter(Mandatory = $true)]
+        [scriptblock]$DistributeImage,
+
+        [switch]$RefreshImages
+    )
+
+    Test-ImageDefinition -Definition $Definition | Out-Null
+
+    # Primeiro garante que a imagem esteja preparada localmente.
+    Ensure-ManagedImage `
+        -Definition $Definition `
+        -RefreshImages:$RefreshImages
+
+    # Depois delega a distribuição ao provider selecionado.
+    Write-Host "Distribuindo imagem '$($Definition.RuntimeImage)'..."
+
+    & $DistributeImage $Definition.RuntimeImage
+
+    Write-Host "Imagem '$($Definition.Name)' disponível no provider." -ForegroundColor Green
+}
+
