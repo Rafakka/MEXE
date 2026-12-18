@@ -9,9 +9,6 @@ function Ensure-KindImage {
 
         [string]$TempDirectory = [System.IO.Path]::GetTempPath(),
 
-        [switch]$RefreshImages,
-
-        [switch]$PullIfMissing
     )
 
     Write-Host ""
@@ -19,36 +16,8 @@ function Ensure-KindImage {
 
     $ImageExists = Test-DockerImageExists -Image $Image
 
-    # Decide se precisa baixar a imagem.
-    $ShouldPull = $false
-
-    if ($RefreshImages) {
-        $ShouldPull = $true
-    }
-    elseif (-not $ImageExists -and $PullIfMissing) {
-        $ShouldPull = $true
-    }
-
-    if ($ShouldPull) {
-
-        if ($RefreshImages) {
-            Write-Host "Atualização solicitada: $Image"
-        }
-        else {
-            Write-Host "Imagem ausente localmente. Baixando: $Image"
-        }
-
-        docker pull $Image
-
-        if ($LASTEXITCODE -ne 0) {
-            throw "Falha ao baixar a imagem '$Image'."
-        }
-
-        $ImageExists = $true
-    }
-
     if (-not $ImageExists) {
-        throw "Imagem local '$Image' não encontrada."
+        throw "Imagem local '$Image' não encontrada. O Image Manager deve prepará-la antes da distribuição."
     }
 
     # Conferir plataforma.
